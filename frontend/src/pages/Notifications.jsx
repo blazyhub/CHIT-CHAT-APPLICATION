@@ -23,6 +23,7 @@ const Notification = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['friendRequests'] })
       queryClient.invalidateQueries({ queryKey: ['friends'] })
+      queryClient.invalidateQueries({ queryKey: ['friends-list'] })
     }
   })
 

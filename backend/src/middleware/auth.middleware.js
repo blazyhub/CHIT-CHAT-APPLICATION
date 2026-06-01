@@ -5,29 +5,34 @@ export const protectRoute = async (req, res, next) => {
   try {
     const token = req.cookies.token;
 
-    if (!token)
+    if (!token) {
       return res.status(401).json({
-        message: "Unothorized - token is not provieded",
+        message: "Unauthorized – no token provided",
       });
+    }
+
     const decoded = jwt.verify(token, process.env.JWT_SECRET_KEY);
     if (!decoded) {
       return res.status(401).json({
-        message: "Unothorized User - Invalid token",
+        message: "Unauthorized – invalid token",
       });
     }
-    const user = await User.findById(decoded.userId).select("-password");
+
+    // Load the user from PostgreSQL (password excluded)
+    const user = await User.findById(decoded.userId, { excludePassword: true });
     if (!user) {
       return res.status(401).json({
-        message: "Unothorized User - Invalid User",
+        message: "Unauthorized – user not found",
       });
     }
+
     req.user = user;
     next();
   } catch (error) {
-    console.log("Error in middleware of protectRoute!");
+    console.log("Error in protectRoute middleware:", error.message);
     res.status(401).json({
       success: false,
-      message: "Internal Error in middleware of ProtectRoutes!",
+      message: "Unauthorized – token verification failed",
     });
   }
 };

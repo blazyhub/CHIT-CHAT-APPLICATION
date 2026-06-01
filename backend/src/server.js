@@ -37,6 +37,6 @@ if (process.env.NODE_ENV === "production") {
 }
 
 app.listen(PORT, () => {
-  console.log(`Server is running on PORT ${PORT}`);
-  connectToDB();
+  console.log(`🚀 Server is running on PORT ${PORT}`);
+  connectToDB(); // connects SQLite and creates tables automatically
 });

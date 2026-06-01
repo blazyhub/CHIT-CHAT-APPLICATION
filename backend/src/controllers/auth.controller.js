@@ -5,7 +5,7 @@ import jwt from "jsonwebtoken";
 export async function signup(req, res) {
   try {
     const { fullName, email, password } = req.body;
-    // check that email , name , password is given or not?
+
     if (!email || !fullName || !password) {
       return res.status(400).json({
         message: "All of these fields are required to be full",
@@ -13,60 +13,63 @@ export async function signup(req, res) {
     }
     if (password.length < 6) {
       return res.status(400).json({
-        message: "Password Must be atleast of length 6",
+        message: "Password must be at least 6 characters",
       });
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
       return res.status(400).json({ message: "Invalid email format" });
     }
-    //check the email is already registered or not..
+
+    // Check email uniqueness
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({
         message:
-          "User with this email already exist in our Database please try with unique Id.. ",
+          "A user with this email already exists. Please use a unique email.",
       });
     }
-    const idx = Math.floor(Math.random() * 100) + 1; // generate a num between 1-100
+
+    const idx = Math.floor(Math.random() * 100) + 1;
     const randomAvatar = `https://api.dicebear.com/7.x/adventurer/png?seed=${idx}`;
+
     const newUser = await User.create({
-      // Added await
       email,
       fullName,
       password,
       profilePic: randomAvatar,
     });
-    // creating a user in Stream-chat
+
+    // Sync to Stream Chat
     try {
       await upsertStreamUser({
         id: newUser._id.toString(),
         name: newUser.fullName,
         image: newUser.profilePic,
       });
-      console.log(`New Stream user created with ${newUser.fullName}`);
+      console.log(`New Stream user created: ${newUser.fullName}`);
     } catch (error) {
-      console.log("Error in creating new Stream User", error);
+      console.log("Error creating Stream user:", error);
     }
-    //lets create a jwt token
+
     const token = jwt.sign(
       { userId: newUser._id },
       process.env.JWT_SECRET_KEY,
-      { expiresIn: "7d" },
+      { expiresIn: "7d" }
     );
+
     res.cookie("token", token, {
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+      maxAge: 7 * 24 * 60 * 60 * 1000,
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
     });
+
     res.status(201).json({
       message: "User created successfully",
       token,
       user: newUser,
     });
-    console.log("SIGNUP BODY =>", req.body);
-    console.log("JWT_SECRET =>", process.env.JWT_SECRET_KEY);
   } catch (error) {
     console.log("Error in Signup Controller:", error);
     return res.status(500).json({
@@ -78,41 +81,43 @@ export async function signup(req, res) {
 export async function login(req, res) {
   try {
     const { email, password } = req.body;
+
     if (!email || !password) {
       return res.status(400).json({
-        message: "Please enter all fields, as all fields are required to fill",
+        message: "Please enter all fields — email and password are required",
       });
     }
+
     const user = await User.findOne({ email });
-    if (!user)
+    if (!user) {
       return res.status(401).json({
-        message: "User with this id is not fount please enter a correct one.",
+        message: "No user found with this email. Please check and try again.",
       });
+    }
 
     const isPasswordCorrect = await user.matchPassword(password);
-    if (!isPasswordCorrect)
-      return res.status(401).json({
-        message: "Invalid Password",
-      });
+    if (!isPasswordCorrect) {
+      return res.status(401).json({ message: "Invalid password" });
+    }
 
-    //lets create a jwt token for login
     const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET_KEY, {
       expiresIn: "7d",
     });
+
     res.cookie("token", token, {
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+      maxAge: 7 * 24 * 60 * 60 * 1000,
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
     });
 
-    res.status(201).json({
-      message: "User is Loged In successfully",
+    res.status(200).json({
+      message: "Logged in successfully",
       token,
-      user: user,
+      user,
     });
   } catch (error) {
-    console.log("Error in Signup Controller:", error);
+    console.log("Error in Login Controller:", error);
     return res.status(500).json({
       message: "Internal Server Error, Please try again",
     });
@@ -123,16 +128,17 @@ export function logout(req, res) {
   res.clearCookie("token");
   res.status(200).json({
     success: true,
-    message: "User is Loged Out Successfully!",
+    message: "Logged out successfully!",
   });
 }
+
 export async function onBoard(req, res) {
   try {
     const userId = req.user._id;
     const { fullName, bio, nativeLanguage, learningLanguage, location } =
       req.body;
-    const missingFields = [];
 
+    const missingFields = [];
     if (!fullName) missingFields.push("fullName");
     if (!bio) missingFields.push("bio");
     if (!nativeLanguage) missingFields.push("nativeLanguage");
@@ -141,50 +147,40 @@ export async function onBoard(req, res) {
 
     if (missingFields.length > 0) {
       return res.status(400).json({
-        message: "All fields are required... Please enter this properly",
+        message: "All fields are required",
         missingFields,
       });
     }
 
     const updatedUser = await User.findByIdAndUpdate(
       userId,
-      {
-        ...req.body,
-        isOnboarded: true,
-      },
-      { new: true },
+      { fullName, bio, nativeLanguage, learningLanguage, location, isOnboarded: true },
+      { new: true }
     );
-    //TODO: Update User info in Stream.
 
+    if (!updatedUser) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    // Sync updated profile to Stream
     try {
       await upsertStreamUser({
         id: updatedUser._id.toString(),
         name: updatedUser.fullName,
-        image: updatedUser.profilePic || " ",
+        image: updatedUser.profilePic || "",
       });
-      console.log(
-        `Stream User is Updated after on-Boarding ${updatedUser.fullName}`,
-      );
+      console.log(`Stream user updated after onboarding: ${updatedUser.fullName}`);
     } catch (streamError) {
-      console.log(
-        "Error updating Stream User during On-Boarding!! ",
-        streamError.message,
-      );
+      console.log("Error updating Stream user during onboarding:", streamError.message);
     }
 
-    if (!updatedUser)
-      return res.status(401).json({
-        message: "User not found",
-      });
     res.status(200).json({
       success: true,
-      message: "User updated Successfully!!",
+      message: "User updated successfully!",
       user: updatedUser,
     });
   } catch (error) {
-    (console.log("On - Boarding Error!!", error),
-      res.status(500).json({
-        message: "Internal Server Error!!",
-      }));
+    console.log("Onboarding Error:", error);
+    res.status(500).json({ message: "Internal Server Error" });
   }
 }
